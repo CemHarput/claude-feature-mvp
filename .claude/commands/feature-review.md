@@ -10,12 +10,18 @@ Input: $ARGUMENTS
 1. Accept exactly one slug; run helper status and check. Require implemented
    or blocked status with implementation.md present. Do not approve or start.
 2. Read the baseline in state. Require current `git rev-parse HEAD` to match.
-   Collect staged+unstaged diff relative to baseline, git status, and every new
-   untracked file per workflow. Read untracked source files. If empty, explicitly
-   report no application changes to review; do not invent a verdict.
-3. Explicitly invoke feature-reviewer via Agent. Supply full request/plan/report,
-   absolute root, workflow/context, baseline, diff and untracked files. Wait.
-   Supply chunks for large changes, never silently omit files.
+   Run helper `delta <slug>` to choose the review mode (workflow "Review modes").
+   Full mode: collect staged+unstaged diff relative to baseline, git status, and
+   every new untracked file per workflow. Delta mode: collect the diff relative to
+   baseline of only the changed/added/reverted files it lists, plus git status.
+   Write diffs to scratchpad files and pass their paths; do not paste or read them
+   yourself. If there is nothing to review, explicitly report no application
+   changes to review; do not invent a verdict.
+3. If a code index is configured, refresh it (workflow "Code index"). Explicitly
+   invoke feature-reviewer via Agent. Supply artifact paths (request/plan/report
+   and, in delta mode, the previous review.md), absolute root, workflow/context,
+   baseline, the mode, diff file paths and the untracked file list. Wait. Never
+   silently omit files.
 4. Compare status/diff again. If changed, mark review stale and INCOMPLETE.
    Save returned review.md. Run `reviewed <slug>` only if snapshot is unchanged
    and reviewer returned PASS or CHANGES_REQUESTED, not INCOMPLETE.

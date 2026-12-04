@@ -3,8 +3,8 @@
 ## Roles and boundaries
 Main session handles `/feature-fast` directly. For saved features it coordinates,
 writes workflow artifacts, and runs the state helper.
-Planner, researcher and reviewer have only Read/Grep/Glob; no shell or write
-tools, no memory that could add Write. Main session supplies git facts/diffs
+Planner, researcher and reviewer have only Read/Grep/Glob and the read-only
+code index tools; no shell or write tools, no memory that could add Write. Main session supplies git facts/diffs
 they cannot collect.
 Implementer has Read/Grep/Glob/Edit/Write/Bash; it cannot delegate or run skills.
 Use the named custom agents explicitly via Claude Code's Agent tool (older
@@ -44,6 +44,8 @@ fresh review is the user's closure point; the helper has no closed state.
 `state.json`: helper-managed status, approval hash, baseline HEAD and timestamps.
 `implementation.md`: changed files, acceptance mapping, checks and remaining work.
 `review.md`: optional independent review with scope and limitations.
+`review-snapshot.json`: helper-written sha256 of every file in the review scope
+at the last `reviewed`; it lets a follow-up review read only what changed.
 
 slug: lowercase ASCII letters/digits/hyphens, maximum 64 characters, starts with
 letter. Always validate through helper before using it in paths. Pass arguments
@@ -91,6 +93,26 @@ diffs without truncation. Coordinator checks git status again afterwards; if
 workspace changed during review, label the report stale and rerun on request.
 Reviewer cannot execute tests; distinguish implementer-reported checks from
 independent source inspection. Never call a feature bug-free.
+
+## Review modes
+`feature_state.py delta <slug>` compares the current review scope with
+`review-snapshot.json`. `full` (first review, or baseline changed): the reviewer
+gets the whole scope. `delta` (a review after `review-fix`, for example): the
+reviewer gets the previous review.md and the baseline diff of only the changed,
+added and reverted files; it checks that each earlier finding is resolved,
+reviews the delta and its direct callers/callees for regressions, and carries
+over the earlier acceptance table for untouched files (saying so). It reads other
+files only when the delta's impact requires it. `review-fix` keeps the snapshot.
+The user may ask for a full review at any time; then pass full mode.
+
+## Code index (optional)
+When the codebase-memory-mcp server is configured for the repository (`.mcp.json`
+and enabled), agents use its read-only tools to locate symbols, callers and file
+outlines instead of reading whole files. `.claude/project-context.md` names the
+index project and its refresh command; before delegating, the coordinator
+refreshes it. The graph only locates: agents confirm every fact they rely on by
+reading the lines, since edits made after the refresh are not in it. Without the
+server the listed tools are simply unavailable and agents use Read/Grep/Glob.
 
 ## Limits
 This is a prompt-driven MVP with an explicit Python state guard, not a sandbox

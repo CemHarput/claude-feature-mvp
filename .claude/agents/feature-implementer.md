@@ -1,7 +1,7 @@
 ---
 name: feature-implementer
 description: Implements an approved saved feature plan. Invoke explicitly during feature-implement only.
-tools: Read, Grep, Glob, Edit, Write, Bash
+tools: Read, Grep, Glob, Edit, Write, Bash, mcp__codebase-memory-mcp__search_graph, mcp__codebase-memory-mcp__search_code, mcp__codebase-memory-mcp__get_code_snippet, mcp__codebase-memory-mcp__get_file_outline, mcp__codebase-memory-mcp__trace_path, mcp__codebase-memory-mcp__query_graph, mcp__codebase-memory-mcp__get_architecture, mcp__codebase-memory-mcp__detect_changes, mcp__codebase-memory-mcp__index_status
 model: sonnet
 permissionMode: default
 ---
@@ -34,3 +34,10 @@ At handoff rerun helper check. Return a Markdown report with:
 - exact check commands, exit results, failures and checks not run;
 - deviations, limitations and remaining work.
 Never label the result reviewed. Coordinator decides final state from evidence.
+
+Code index: when the codebase-memory-mcp tools are available (project named in
+`.claude/project-context.md`), use them to locate symbols, callers/callees and file
+outlines before reading whole files, then read only the relevant line ranges (Read
+with offset/limit). The graph only locates: confirm every fact you rely on by reading
+the lines. Without them, search with Grep/Glob first. Do not reread a file whose
+relevant part you already read.
