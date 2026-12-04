@@ -39,8 +39,9 @@ Restart Claude Code in the project root; verify the six agents in `/agents`
 and the six commands in the slash menu. The same flow can be used with
 `claude` in the VS Code integrated terminal. If the CLI is installed, check
 `claude --version`. If you lack model access, you can set the `model` field
-in the agent files to `inherit`. If your project has special build/test
-recipes, write them in `.claude/project-context.md`.
+in the agent files to `inherit`. Write your project's exact build/test
+commands in `.claude/project-context.md`: otherwise every agent rediscovers
+them from manifests and CI files on each run (see "Token use" below).
 
 ## Usage
 
@@ -96,7 +97,9 @@ this order:
 ```
 
 This usage invalidates the old review and appends the fix and the check
-evidence to `implementation.md`. If the new review says `PASS`, you can close
+evidence to `implementation.md`. The follow-up review runs in delta mode: the
+reviewer gets the previous report and only the files changed since it (see
+"Token use"). If the new review says `PASS`, you can close
 the feature; the helper has no separate `closed` state. If the architecture or
 scope changes, plan with a new slug. A verdict is valid as of the report time;
 it does not cover later changes.
@@ -138,19 +141,19 @@ claude-feature-mvp/
   tests/test_project_review.py
 ```
 
-When run, request.md, plan.md, state.json, implementation.md and an optional
-review.md are created in the project under `docs/features/<slug>/`. These
+When run, request.md, plan.md, state.json, implementation.md, an optional
+review.md and review-snapshot.json (file hashes of the last review) are created in the project under `docs/features/<slug>/`. These
 reports carry task context across sessions; do not write secrets in them.
 
 ## Model and permission choices
 
 | Role | Model alias | Tools | Output |
 | --- | --- | --- | --- |
-| Architect | opus | Read, Grep, Glob | Plan based on code evidence |
-| Researcher | inherit | Read, Grep, Glob | Independent module findings |
-| Implementer | sonnet | Read, Grep, Glob, Edit, Write, Bash | Code + tests + handoff |
-| Reviewer | opus | Read, Grep, Glob | Independent review report |
-| Refactor implementer | sonnet | Read, Grep, Glob, Edit, Write, Bash | Code + tests + handoff for selected review findings |
+| Architect | opus | Read, Grep, Glob, code index | Plan based on code evidence |
+| Researcher | inherit | Read, Grep, Glob, code index | Independent module findings |
+| Implementer | sonnet | Read, Grep, Glob, Edit, Write, Bash, code index | Code + tests + handoff |
+| Reviewer | opus | Read, Grep, Glob, code index | Independent review report |
+| Refactor implementer | sonnet | Read, Grep, Glob, Edit, Write, Bash, code index | Code + tests + handoff for selected review findings |
 
 This selection is a starting policy; aliases are resolved according to
 provider/account access. To reduce cost, you can set the reviewer to sonnet or
@@ -164,6 +167,34 @@ too; do not switch models based only on the duration of a single agent call.
 First see the effect of the short flow on total time, then compare model
 options on the same task types.
 
+## Token use
+
+Subagents start with an empty context, so most of their tokens go to finding
+and reading code. Three measures keep that down:
+
+- **Delta review.** `reviewed` saves `review-snapshot.json` (a sha256 of every
+  file in the review scope). `feature_state.py delta <slug>` compares the
+  scope with it: the first review (or one after a baseline change) is `full`;
+  a later one is `delta` and lists only the changed, added and reverted files.
+  `/feature-review` then gives the reviewer the previous review.md and the diff
+  of those files only; the reviewer verifies the earlier findings and the
+  delta's direct impact. Ask for a full review whenever you want one.
+- **Code index (optional).** The agents list the read-only tools of the
+  [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp)
+  server (`search_graph`, `get_file_outline`, `trace_path`,
+  `get_code_snippet`, ...) and are told to locate code there, then read only
+  the relevant lines. Configure the server in the project's `.mcp.json`, enable
+  it, index the repository and name the index project and its refresh command
+  in `.claude/project-context.md`. Without the server those tools are simply
+  unavailable and the agents fall back to Read/Grep/Glob.
+- **Exact commands.** Build/test commands written in
+  `.claude/project-context.md` spare each agent the discovery step and keep
+  the checks the same between runs. Keep the project's `CLAUDE.md` short too:
+  it is loaded into every agent.
+
+The diffs are written to files and passed to the reviewer by path, so the
+coordinator does not read them itself.
+
 ## Verification
 
 In the package directory:
@@ -173,8 +204,8 @@ python3 -m unittest discover -s tests -v
 ```
 
 The tests check setup, state transitions, the dirty-source block, hash
-changes, the concurrent-feature block and resume in real temporary Git
-repositories. Live Claude Code test: make a small change with `/feature-fast`
+changes, the concurrent-feature block, resume and the delta review scope in
+real temporary Git repositories. Live Claude Code test: make a small change with `/feature-fast`
 and verify that no separate agent/feature report is created and that the
 relevant check runs. Then plan a larger feature; check that the source files
 are unchanged; on the implement call, verify the Sonnet agent and the test

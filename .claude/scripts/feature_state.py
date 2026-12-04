@@ -59,6 +59,35 @@ def check(d, s):
     if git('rev-parse', 'HEAD') != s.get('baseline_head'):
         fail('HEAD changed since start. Explicit baseline recovery is required.')
 
+def scope(s):
+    """Review scope: files changed since the baseline (staged, unstaged, deleted) and new untracked files, with a sha256 of what is on disk now."""
+    base = s.get('baseline_head')
+    if not base:
+        fail('No baseline_head in state.')
+    names = git('diff', '--name-only', '-z', base, *EXCLUDE).split('\0')
+    names += git('ls-files', '--others', '--exclude-standard', '-z', *EXCLUDE).split('\0')
+    out = {}
+    for n in sorted({n for n in names if n}):
+        f = ROOT / n
+        out[n] = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else 'deleted'
+    return out
+
+def delta(d, s):
+    """Compare the review scope with the snapshot that `reviewed` saved: what a follow-up review has to read."""
+    p = d / 'review-snapshot.json'
+    now_scope = scope(s)
+    if not p.is_file():
+        return {'mode': 'full', 'reason': 'no review snapshot (first review)', 'files': sorted(now_scope)}
+    old = json.loads(p.read_text(encoding='utf-8'))
+    if old.get('baseline_head') != s.get('baseline_head'):
+        return {'mode': 'full', 'reason': 'baseline changed since the last review', 'files': sorted(now_scope)}
+    before = old.get('files', {})
+    return {'mode': 'delta', 'reviewed_at': old.get('reviewed_at'),
+            'changed': sorted(n for n in now_scope if n in before and before[n] != now_scope[n]),
+            'added': sorted(n for n in now_scope if n not in before),
+            'reverted_to_baseline': sorted(n for n in before if n not in now_scope),
+            'unchanged_count': sum(1 for n in now_scope if before.get(n) == now_scope[n])}
+
 def run(a):
     d = directory(a.slug)
     if a.action == 'init':
@@ -105,6 +134,10 @@ def run(a):
             save(d, s)
         elif a.action == 'check':
             check(d, s)
+        elif a.action == 'delta':
+            check(d, s)
+            print(json.dumps(delta(d, s), ensure_ascii=False, indent=2))
+            return
         elif a.action == 'finish':
             if s['status'] != 'in_progress':
                 fail('Only an in_progress feature can finish.')
@@ -122,6 +155,8 @@ def run(a):
                 fail('Missing review.md.')
             s['review'] = 'completed'
             s['reviewed_at'] = now()
+            snap = {'baseline_head': s['baseline_head'], 'reviewed_at': s['reviewed_at'], 'files': scope(s)}
+            (d / 'review-snapshot.json').write_text(json.dumps(snap, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
             save(d, s)
         elif a.action == 'review-fix':
             if s['status'] != 'implemented' or s['review'] != 'completed':
@@ -142,7 +177,7 @@ def run(a):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='action', required=True)
-    for name in ('init', 'planned', 'start', 'check', 'finish', 'reviewed', 'review-fix', 'status'):
+    for name in ('init', 'planned', 'start', 'check', 'finish', 'reviewed', 'review-fix', 'delta', 'status'):
         q = sub.add_parser(name)
         q.add_argument('slug')
         if name == 'start':
